@@ -393,7 +393,7 @@ Lastly, we can determine the time complexity of our SORT function:
 28. END PROCEDURE
 ```
 
-We can summarize the information in the following table, where $m = \text{padded\_size}$:
+We can summarize the information in the following table, where $`m = \text{padded\_size}`$:
 
 | Line | Operation                                         | Times            | Unit cost                           |
 | ---- | ------------------------------------------------- | ---------------- | ----------------------------------- |
@@ -480,7 +480,7 @@ There are two sources of additional memory:
 1. The temporarily allocated array `T`.
 2. The recursion stack used by BITONIC-SORT and BITONIC-MERGE.
 
-For the auxiliary space used by the temporary array, we create an array `T` of length $\text{padded\_size} = 2^{\lceil \log_2 n \rceil}$. We know that $n \leq \text{padded\_size} < 2n$. The array uses at least $n$ and at most $2n - 1$ units of memory, so space complexity grows linearly with $n$. Let $S(n)$ denote the space complexity of an input of size $n$. We therefore have:
+For the auxiliary space used by the temporary array, we create an array `T` of length $`\text{padded\_size} = 2^{\lceil \log_2 n \rceil}`$. We know that $`n \leq \text{padded\_size} < 2n`$. The array uses at least $n$ and at most $2n - 1$ units of memory, so space complexity grows linearly with $n$. Let $S(n)$ denote the space complexity of an input of size $n$. We therefore have:
 
 $$
 S_{\text{temporary}}(n) = \Theta(n)
