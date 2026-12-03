@@ -36,7 +36,8 @@ namespace {
 
     /* This function is equivalent to the comparator component which was discussed in REPORT.md, it takes
         the list of numbers, indices for two values, compares the two values, and decides to swap them 
-        based on the sorting condition(ascending or descending). Updating the metrics values accordingly */
+        based on the sorting condition(is_ascending
+         or descending). Updating the metrics values accordingly */
 
     void bitonic_merge(int* values,
                        std::size_t low, // Index indicating where the current section of the array starts
@@ -70,8 +71,10 @@ namespace {
 
         const std::size_t half = count / 2;
 
-        /* Construct a bitonic sequence by sorting the first half in ascending order and the second half
-        in descending order, this is equivalent to sorting both parts in ascending order and then reversing the second part*/
+        /* Construct a bitonic sequence by sorting the first half in is_ascending
+         order and the second half
+        in descending order, this is equivalent to sorting both parts in is_ascending
+         order and then reversing the second part*/
         bitonic_sort(values, low, half, true, metrics);
         bitonic_sort(values, low + half, half, false, metrics);
 
@@ -102,13 +105,15 @@ namespace {
 
 }
 
-void sort(SortBuffer& buf, SortMetrics& metrics) {
+
+void sort(SortBuffer& buf, SortMetrics& metrics, bool is_ascending
+) {
     metrics.reset();
     ScopedTimer timer(metrics.elapsed_us); // Start measuring execution time and store it in metrics.elapsed_us
 
     const std::size_t original_size = buf.size(); // Store the size of the buffer in original_size
 
-    if (original_size < 2) {
+    if (original_size <= 1) {
         return;
     } // An array of size 0 or 1 is trivially sorted
 
@@ -117,11 +122,12 @@ void sort(SortBuffer& buf, SortMetrics& metrics) {
     // If the size is already a power of two, there is no need for padding, we sort immediately
     if (padded_size == original_size) {
         bitonic_sort(
-            buf.begin(), 0, original_size, true, metrics);
+            buf.begin(), 0, original_size, is_ascending
+            , metrics);
         return;
     }
 
-    // Otherwise, we allocate a temporary array of size padded_size and fill the remaining positions with a dummy element (INT_MAX)
+    // Otherwise, we allocate a temporary array of size padded_size and fill the remaining positions with a dummy element (INT_MAX):
     int* padded = new int[padded_size];
     ++metrics.alloc_count; // Increment the allocation count in the metrics
     metrics.peak_aux_bytes = padded_size * sizeof(int); // Account for how many bytes the temporary array occupies
@@ -132,11 +138,13 @@ void sort(SortBuffer& buf, SortMetrics& metrics) {
     } // Copy the the elements from the original array
 
     for (std::size_t i = original_size; i < padded_size; ++i) {
-        padded[i] = INT_MAX;
+        padded[i] = is_ascending
+         ? INT_MAX : INT_MIN;
         ++metrics.buffer_moves;
-    } // Fill in the remaining positions with dummy elements (INT_MAX)
+    } // Fill in the remaining positions with dummy elements (INT_MAX or INT_MIN depending on the order)
 
-    bitonic_sort(padded, 0, padded_size, true, metrics); // Sort the temporary array
+    bitonic_sort(padded, 0, padded_size, is_ascending
+        , metrics); // Sort the temporary array
 
     for (std::size_t i = 0; i < original_size; ++i) {
         buf.begin()[i] = padded[i];

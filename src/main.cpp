@@ -1,3 +1,4 @@
+
 // Headers and Libraries
 
 #include "bitonic_sort.hpp"
@@ -16,6 +17,17 @@ int main() {
         return 1;
     } // Receiving the array size as input and making sure it's a positive integer
 
+    char direction;
+
+    std::cout << "Choose sorting direction (a = ascending, d = descending): ";
+
+    if (!(std::cin >> direction) || (direction != 'a' && direction != 'd')) {
+        std::cerr << "Invalid sorting direction.\n";
+        return 1;
+    } // If the input fails or it is not a or d, an error is shown and the program terminates
+
+    const bool ascending = (direction == 'a'); // store the direction in a boolean variable so we can later pass it to the function
+
     try {
         SortBuffer buffer(n); // Create the buffer of size n
 
@@ -30,7 +42,7 @@ int main() {
 
         heritage::SortMetrics metrics; // Create a metrics object (to record and display the benchmarks)
 
-        heritage::sort(buffer, metrics);
+        heritage::sort(buffer, metrics, ascending); // Call the sort function
 
         // After sorting the array, we output the sorted array, followed by the metrics:
         std::cout << "Sorted array: ";

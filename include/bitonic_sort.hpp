@@ -7,6 +7,6 @@
 
 namespace heritage {
 
-    void sort(SortBuffer& buf, SortMetrics& metrics);
+    void sort(SortBuffer& buf, SortMetrics& metrics, bool is_ascending);
 
 } // Define the heritage namespace which includes the reference to the buffer containing the elements and the metrics.
