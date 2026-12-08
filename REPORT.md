@@ -50,7 +50,7 @@ Using these components, Batcher provides two methods of constructing a sorting/m
 
 ### Bitonic Sequences
 
-A **sequence** is called bitonic if it is the result of the concatenation of two monotonic sequences, one ascending and one descending. (The definition also includes sequences which are purely monoticnially increasing or decreasing).
+A **sequence** is called bitonic if it is the result of the concatenation of two monotonic sequences, one ascending and one descending. (The definition also includes sequences which are purely monotonically increasing or decreasing).
 
 ### Bitonic Merger
 

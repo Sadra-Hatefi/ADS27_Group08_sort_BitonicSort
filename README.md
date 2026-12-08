@@ -6,65 +6,71 @@ In this project, we investigate the history of Bitonic Sort and the motivations 
 
 ## Files
 
-- `sort_buffer.hpp`: Contains SortBuffer class used to contain the array elements.
-- `bitonic_sort.hpp`: Declares `void sort(SortBuffer&, heritage::SortMetrics&)`.
-- `bitonic_sort.cpp`: Recursive bitonic sort, recursive merge, and padding.
-- `main.cpp`: Handles user input, calls the sorting function, and displays the sorted array and metrics.
-- `ADS_metrics.hpp`: Metrics header supplied for the project.
+- `include/sort_buffer.hpp`: Contains the SortBuffer class used to hold the array elements.
+- `include/bitonic_sort.hpp`: Declares `void sort(SortBuffer&, heritage::SortMetrics&, bool is_ascending)`.
+- `include/ADS_metrics.hpp`: Metrics header supplied for the project.
+- `src/bitonic_sort.cpp`: Recursive bitonic sort, recursive merge, and padding.
+- `src/main.cpp`: Handles user input, calls the sorting function, and displays the sorted array and metrics.
+- `tests/tests.cpp`: Automated correctness tests (no user input needed).
 - `PROOF.md`: Provides a proof of correctness for the Bitonic Sort algorithm.
 
 ## Build
 
+Run all commands from the project folder (the one that contains `src/` and `include/`).
+
 **Standard build:**
 
 ```bash
-g++ -std=c++20 -O2 -Wall -Wextra -Werror main.cpp bitonic_sort.cpp -o bitonic_sort
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude src/main.cpp src/bitonic_sort.cpp -o bitonic_sort
 ```
 
 **AddressSanitizer build:**
 
 ```bash
-g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address -fno-omit-frame-pointer main.cpp bitonic_sort.cpp -o bitonic_sort_asan
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address -fno-omit-frame-pointer -Iinclude src/main.cpp src/bitonic_sort.cpp -o bitonic_sort_asan
 ```
-
-## Run
-
-**Standard build:**
-
-Linux/macOS:
-```bash
-./bitonic_sort
-```
-
-Windows (MinGW):
-```powershell
-.\bitonic_sort.exe
-```
-
-**AddressSanitizer build:**
-
-Linux/macOS:
-```bash
-./bitonic_sort_asan
-```
-
-Windows (MinGW):
-```powershell
-.\bitonic_sort_asan.exe
-```
-
-Enter a positive array size, choose the sorting direction (a for ascending or d for descending), and then enter the specified number of integers.
 
 ## Testing
 
-The following cases have been tested:
+The automated tests are in `tests/tests.cpp`. They need no input. Compile them without `src/main.cpp`, because both files define `main()`.
 
-- Single-element arrays.
-- Already sorted and reverse-sorted arrays.
-- Arrays containing duplicate values.
-- Arrays containing negative and positive integers.
-- Array sizes that are not powers of two.
-- Arrays containing `INT_MIN` and `INT_MAX`.
+**Build:**
+
+```bash
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude tests/tests.cpp src/bitonic_sort.cpp -o bitonic_tests
+```
+
+**Build with AddressSanitizer and UndefinedBehaviorSanitizer:**
+
+```bash
+g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude tests/tests.cpp src/bitonic_sort.cpp -o bitonic_tests_asan
+```
+
+**Run:**
+
+Linux/macOS:
+```bash
+./bitonic_tests
+```
+
+Windows (MinGW):
+```powershell
+.\bitonic_tests.exe
+```
+
+The program prints the number of checks and failures (for example `1242 checks run, 0 failed`) and exits with code 0 if every check passes. Each failing check prints a line starting with `FAILED:` that shows the input size, the sorting direction, and the expected and actual output; in that case the program exits with code 1.
+
+**What is tested:**
+
+1. Hand-checked cases with known outputs, in both sorting directions:
+   - Single-element arrays.
+   - Already sorted and reverse-sorted arrays.
+   - Arrays containing duplicate values.
+   - Arrays containing negative and positive integers.
+   - Array sizes that are not powers of two.
+   - Arrays containing `INT_MIN` and `INT_MAX`, including ties with the padding value.
+   - The two worked examples from `REPORT.md`.
+2. Random arrays compared against `std::sort`: every size from 1 to 300, plus 1000, 1023, 1024, 1025, 4096 and 5000, in both directions, with values from the whole `int` range and from 0 to 9 (many duplicates). The random seed is fixed, so every run uses the same inputs.
 
 ## Metrics
 
