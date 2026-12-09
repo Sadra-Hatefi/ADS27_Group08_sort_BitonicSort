@@ -32,7 +32,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address -fno-omit-frame-p
 
 ## Testing
 
-The automated tests are in `tests/tests.cpp`. They need no input. Compile them without `src/main.cpp`, because both files define `main()`.
+The tests are automated using `tests/tests.cpp`. And require no input. 
+Its `main()` method runs a series of predefined sorting tests with hard coded arrays and specified outputs by calling `test_fixed_cases()`, 
+afterwards it evaluates the correctness of Bitonic Sort by sorting random arrays against `std::sort` using `test_against_std_sort()`.
 
 **Build:**
 
@@ -58,7 +60,8 @@ Windows (MinGW):
 .\bitonic_tests.exe
 ```
 
-The program prints the number of checks and failures (for example `1242 checks run, 0 failed`) and exits with code 0 if every check passes. Each failing check prints a line starting with `FAILED:` that shows the input size, the sorting direction, and the expected and actual output; in that case the program exits with code 1.
+The program works by printing the number of checks and failures (for instance: `1242 checks run, 0 failed`) if every check passes; it should exit with code 0. 
+In the case of a chack failing, it prints a line starting with `FAILED:` that shows the input size, the sorting direction, and the expected and actual output; in such scenario the program will exit with code 1.
 
 **What is tested:**
 
