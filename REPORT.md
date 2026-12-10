@@ -85,9 +85,9 @@ Given an arbitrary sequence $A=[a_1,a_2,\ldots,a_n]$ of length $n$, for now, ass
 3. Take all the adjacent sorted sequences and combine them in pairs to form bitonic sequences. To do this, the first sequence is kept in ascending order, while the second sequence is reversed (placed in descending order).
 4. Now we apply the bitonic merger to each bitonic sequence of length $x$ (in the first case, $x = 4$). Let $d$ be the distance between two elements $a_i$ and $a_{i+d}$, where:
 
-   $$
-   d = \frac{x}{2}, \frac{x}{4}, \ldots, 1
-   $$
+```math
+d = \frac{x}{2}, \frac{x}{4}, \ldots, 1
+```
 
    At each stage, we divide the sequence into disjoint pairs whose positions differ by $d$, compare each pair and swap elements that are not in ascending order. This process is repeated for decreasing values of $d$, until $d = 1$.
 5. This process is repeated for every pair of adjacent sorted sequences of the same length (in the first case, producing sorted sequences of length 4).
