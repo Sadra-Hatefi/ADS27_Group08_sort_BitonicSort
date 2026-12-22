@@ -14,7 +14,8 @@ In this project, we investigate the history of Bitonic Sort and the motivations 
 - `tests/tests.cpp`: Automated correctness tests (no user input needed).
 - `PROOF.md`: Provides a proof of correctness for the Bitonic Sort algorithm.
 - `tests/bench.cpp`: Benchmark that sorts generated inputs and writes the metrics of every run as CSV.
-- `results.csv`: 
+- `results.csv`: Output from bench
+- `results.xlsx`: Used for further data processing o cases within `results.csv`
 
 ## Build
 

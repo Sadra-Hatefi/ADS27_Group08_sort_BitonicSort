@@ -500,6 +500,234 @@ $$
 S_{\text{SORT}}(n) = \Theta(n) + \Theta(\log n) = \Theta(n)
 $$
 
+
+## Correctness Testing
+
+Before measuring the performance of our implementation, we need to be confident that it sorts correctly. A fast sorting routine is worthless if its output is wrong, and every timing we report later assumes that the code being timed is correct. We therefore wrote an automated test program, `tests/tests.cpp`, which needs no user input. It performs the same steps as `main.cpp` (copy the values into a `SortBuffer`, call `heritage::sort`, read the buffer back), but generates the input in code. Each test is a *check*: the program counts how many checks were run and how many failed, prints a description of every failure (input size, sorting direction, expected and actual output), and exits with code 0 only if every check passed.
+
+The tests are organised in two groups.
+
+**1. Hand-checked cases.** These are small arrays whose correct output we wrote down by hand. They cover the situations listed under "Testing" in `README.md` and the two worked examples of this report. Ten of them are sorted in ascending order and eight in descending order.
+
+**2. Comparison against `std::sort` (differential testing).** We generate random arrays, sort a copy of each with our implementation and another copy with the C++ standard library's `std::sort` (with `std::greater<int>()` for descending order), and require both results to be identical. Equality of the two vectors proves two things at once: the output is in the requested order, and it contains exactly the same values as the input (no value was lost, duplicated or altered). The arrays cover:
+
+- every size from 1 to 300, plus the sizes 1000, 1023, 1024, 1025, 4096 and 5000;
+- both sorting directions;
+- two value ranges: the whole `int` range, and the values 0 to 9, which produce many duplicates.
+
+The random number generator (`std::mt19937`) is initialised with a fixed seed, so every run of the program tests exactly the same arrays and any failure can be reproduced.
+
+In total the program performs 1,242 checks (18 hand-checked cases and 1,224 random comparisons), and all of them pass.
+
+### Edge and Boundary Cases
+
+An *edge case* is an input at the extreme of what the algorithm accepts; a *boundary case* is an input at the point where the behaviour of the code changes. In our implementation, the most important boundary is between sizes that are powers of two (sorted directly) and sizes that are not (copied into a padded temporary array). The table below lists the cases we test and why each one matters.
+
+| Case | Why it matters | Where it is tested |
+| ---- | -------------- | ------------------ |
+| $n = 1$ | Smallest size accepted by `main.cpp`; `sort` returns immediately | Hand-checked (both directions); random comparison |
+| $n = 2$, $n = 3$ | Smallest arrays that use a comparator; $n = 3$ is the smallest size that needs padding | Hand-checked ($n = 3$); random comparison |
+| $n = 2^k$ (e.g. 256, 1024, 4096) | No padding: the array is sorted in place | Random comparison; benchmark |
+| $n = 2^k - 1$ (e.g. 255, 1023) | Padding with a single dummy element | Random comparison |
+| $n = 2^k + 1$ (e.g. 257, 1025) | Largest amount of padding: the array is padded to $2^{k+1}$, almost twice its size | Random comparison; benchmark (every $k$ from 4 to 18) |
+| Already sorted / reverse-sorted input | Extreme input orders; our hypothesis in the Complexity Analysis section was that input sorted in the opposite order is the worst case | Hand-checked (both directions); benchmark patterns `sorted` and `reverse` |
+| Duplicate values | Comparators must handle equal values | Hand-checked; random comparison with values 0 to 9 |
+| Negative and positive values | Signed comparisons | Hand-checked; random comparison over the whole `int` range |
+| `INT_MIN` and `INT_MAX` | Extreme values of `int` | Hand-checked (both directions) |
+| `INT_MAX` in an ascending sort, `INT_MIN` in a descending sort | These values are equal to the padding value, so real elements tie with dummy elements | Hand-checked |
+| Ascending and descending order | Both directions use different comparators and different padding values | Every test is run in both directions |
+
+The ties with the padding value deserve a comment. When we sort in ascending order with padding, a real `INT_MAX` cannot be told apart from a dummy `INT_MAX`. This does not cause an error: after sorting, the first $n$ positions of the padded array contain the $n$ smallest values, which are exactly the input values, and copying back only those $n$ positions returns the correct result. The same argument holds for `INT_MIN` in descending order.
+
+The benchmark (next section) also measures how fast the implementation handles two of these cases:
+
+- **Sizes just above a power of two ($n = 2^k + 1$).** One element more than a power of two makes the sort 1.58 to 2.67 times slower than for $2^k$ elements (median times, random input). At the largest size, sorting 262,145 elements took 95.5 ms against 59.3 ms for 262,144 elements, and required a temporary array of 2,097,152 bytes, whereas powers of two need none. Details are in "Cost of padding" below and in Figure 8.
+- **Already sorted and reverse-sorted input.** These inputs were faster to sort than random input at every one of the 15 measured sizes, in both directions. At $n = 262144$, sorting in ascending order took 39.6 ms (sorted input) and 38.1 ms (reverse-sorted input) against 59.3 ms (random input). Details are in "Influence of the input order" below and in Figures 9 and 10.
+
+The remaining cases in the table (single elements, duplicates, extreme values and ties with the padding value) concern correctness only and were not timed separately.
+
+## Experimental Performance Analysis
+
+In the Complexity Analysis section we derived, under the RAM model, that our implementation runs in $\Theta(n\log^2 n)$ time and uses $\Theta(n)$ auxiliary memory when padding is needed. Asymptotic notation hides constant factors and only describes behaviour for large $n$, so in this section we measure the implementation on real inputs. The experiments have five goals:
+
+1. to check that the number of operations performed matches the exact count predicted by the theory;
+2. to check that the running time grows like $n\log^2 n$;
+3. to measure the cost of padding, i.e. of sizes that are not powers of two;
+4. to measure whether the order of the input (random, already sorted, reverse-sorted) influences the running time, and thereby evaluate the worst-case hypothesis of the Complexity Analysis section;
+5. to measure the auxiliary memory used.
+
+### Benchmark Design
+
+The measurements are produced by the benchmark program `tests/bench.cpp`. It sorts generated arrays with `heritage::sort` and writes one line of CSV per run to `results.csv`. The program varies four parameters:
+
+- **Size.** Every power of two from $2^4 = 16$ to $2^{18} = 262144$, plus the size just above each one, $2^k + 1$. Powers of two double at every step, so on a logarithmic axis they are equally spaced, and they are sorted without padding. The sizes $2^k + 1$ are the worst case for padding: one extra element doubles the size of the array that is actually sorted.
+- **Input pattern.** Random values from the whole `int` range (`random`), values already in ascending order (`sorted`) and values already in descending order (`reverse`). Bitonic sort is a sorting network, so the comparisons it performs do not depend on the data, but the number of swaps does. The patterns let us measure how much this matters.
+- **Sorting direction.** Ascending and descending, because the two directions use different comparators and different padding values.
+- **Repetition.** Every combination of size, pattern and direction is sorted 5 times. Running times vary from run to run because of other processes, caches and changes of the processor's clock speed, so a single measurement is not reliable. We summarise the 5 runs by their median, which, unlike the mean, is not pulled away by a single unusually slow run.
+
+In total this gives $30 \text{ sizes} \times 3 \text{ patterns} \times 2 \text{ directions} \times 5 \text{ repetitions} = 900$ runs.
+
+Several details make the measurements fair and reproducible:
+
+- One input array is generated per size and pattern, and every repetition sorts a fresh copy of it. Sorting the same buffer again would mean sorting an already sorted array, which is a different experiment.
+- The random number generator uses a fixed seed, so every execution of the benchmark sorts the same inputs.
+- After every run the program checks that the output is sorted, and stops with an error otherwise, so a broken result can never be timed.
+- The time is measured by `heritage::ScopedTimer` inside `sort`. It therefore includes everything our implementation does: computing the padded size, allocating and filling the padded array, sorting, copying the result back and freeing the array. It does not include generating the input or checking the output.
+- On our test machine all measured times are multiples of $0.1\,\mu s$, and the shortest measured run took $0.4\,\mu s$. Times of the smallest sizes are therefore only a few timer steps long and should be read with care.
+
+The benchmark was compiled with g++ 13.1.0 and the flag `-O2`, and run on an Intel Core i5-10300H processor under Windows 11, version 26H2.
+
+### Measured Quantities
+
+Each line of `results.csv` describes one run. The first four columns identify the run (`n`, `pattern`, `direction`, `repetition`); the remaining six are the fields of `heritage::SortMetrics` recorded by our implementation. In the formulas below, $n$ is the input size and $m$ is the size of the array actually sorted ($m = n$ if $n$ is a power of two, otherwise the next power of two).
+
+| Column | Meaning | Why we measure it | What we expect |
+| ------ | ------- | ----------------- | -------------- |
+| `comparisons` | Number of calls of the compare-and-swap function | A count of elementary operations that does not depend on the machine; it corresponds to the number of comparators in Batcher's network | Exactly $\frac{m}{4}\log_2 m\,(\log_2 m + 1)$, the same for every pattern, direction and repetition of a given size |
+| `element_swaps` | Number of comparisons that actually exchanged two elements | Shows how much work depends on the input | At most `comparisons`; different for each pattern; identical across the 5 repetitions, because they sort the same input |
+| `buffer_moves` | Number of values copied into or out of the padded array | Measures the extra work caused by padding | 0 if $n$ is a power of two; otherwise $n + (m - n) + n = m + n$ ($n$ copies in, $m - n$ dummy values, $n$ copies back) |
+| `alloc_count` | Number of temporary arrays allocated | Shows when padding allocates memory | 0 if $n$ is a power of two, otherwise 1 |
+| `peak_aux_bytes` | Size of the temporary array in bytes | Measures the auxiliary memory of the Space Complexity section | 0 if $n$ is a power of two, otherwise $m \cdot$ `sizeof(int)` |
+| `elapsed_us` | Running time of the call to `sort`, in microseconds | The quantity we ultimately care about; it depends on the machine and on noise | Grows like $n\log^2 n$; summarised by the median of the 5 repetitions |
+
+`peak_aux_bytes` only counts the padded array. The recursion stack, which uses $\Theta(\log n)$ memory according to the Space Complexity section, is not measured by the metrics.
+
+### Expected Results
+
+From the analysis in the previous sections we expect the following.
+
+1. **Exact comparison count.** For a power of two $n = 2^k$, bitonic sort performs
+   ```math
+   C(n) = \frac{n}{4}\,k\,(k+1)
+   ```
+   comparisons, independently of the input. For a size that is padded to $m$, the count is $C(m)$.
+2. **Growth of the running time.** If the running time is proportional to the number of comparisons, then $T(n) \approx c \cdot n\log^2 n$ for some constant $c$ that depends on the machine. Dividing the measured time by $n\log^2 n$ should therefore give a curve that levels off as $n$ grows. It will not be perfectly flat, for two reasons. First, for small $n$ the fixed costs of each call, such as the function call itself and starting and stopping the timer, weigh more. Second, the exact count is $\frac{n}{4}k(k+1)$ rather than $\frac{n}{4}k^2$, so even the number of comparisons divided by $n\log^2 n$ equals $\frac{k+1}{4k}$, which decreases slowly from $0.3125$ at $k = 4$ to about $0.264$ at $k = 18$.
+3. **Cost of padding.** An array of $2^k + 1$ elements is padded to $2^{k+1}$, so it requires
+   ```math
+   \frac{C(2^{k+1})}{C(2^k)} = \frac{2(k+2)}{k}
+   ```
+   times as many comparisons as an array of $2^k$ elements: 3 at $k = 4$, 2.4 at $k = 10$ and about 2.22 at $k = 18$. If the time follows the comparisons, the running time should grow by a similar factor.
+4. **Influence of the input order.** The comparisons are identical for every pattern; only the swaps, and therefore the memory writes, differ. In the Complexity Analysis section we stated, as a hypothesis, that the worst case is an array whose size is not a power of two and that is sorted in the opposite order of the requested one. Expectation 3 covers the first part of this hypothesis (the size); the patterns `sorted` and `reverse` let us test the second part (the input order).
+5. **Memory.** For a size $2^k + 1$, the padded array holds $2^{k+1}$ integers, so the auxiliary memory is between $n$ and $2n$ integers, as derived in the Space Complexity section. For powers of two no temporary array is allocated.
+
+### Processing the Results
+
+The 900 lines of `results.csv` are imported into Excel (sheet `results`) and summarised in a second sheet (`processed`) that contains one row per power of two, $k = 4, \ldots, 18$. Each column answers one of the questions above.
+
+| Column | Definition | Purpose |
+| ------ | ---------- | ------- |
+| `k`, `n` | $k$ and $n = 2^k$ | One row per power of two. Since $n = 2^k$, $\log_2 n = k$, which keeps the formulas exact |
+| `comparisons` | `comparisons` measured for size $n$ | The measured work for $n$ (expectation 1) |
+| `predicted` | $\frac{n}{4}k(k+1)$ | The work predicted by the theory |
+| `match` | TRUE if the measured and predicted counts are equal, and the count is the same in all 30 runs of that size | Confirms the exact formula and that the comparisons do not depend on the input |
+| `random`, `sorted`, `reverse` | Median `elapsed_us` of the 5 ascending runs for each pattern | The running time for each input order (expectations 2 and 4) |
+| `ns per n·log²n` | $\dfrac{1000 \cdot \text{random}}{n\,k^2}$ | Time divided by $n\log^2 n$, converted from microseconds to nanoseconds. If $T(n) \approx c\,n\log^2 n$, this column tends to the constant $c$, so a curve that levels off confirms the growth rate (expectation 2) |
+| `n+1` | $n + 1 = 2^k + 1$ | The boundary case with the most padding |
+| `comparisons n+1` | `comparisons` measured for size $n + 1$ | The measured work for the padded size |
+| `predicted n+1` | $\frac{2n}{4}(k+1)(k+2)$ | The predicted work: $n + 1$ is padded to $m = 2n = 2^{k+1}$, so $\log_2 m = k + 1$ |
+| `random n+1` | Median `elapsed_us` of the 5 ascending runs with random input of size $n + 1$ | The running time of the padded size |
+| `time ratio` | `random n+1` / `random` | How much longer one extra element makes the sort, as measured |
+| `comparisons ratio` | `comparisons n+1` / `comparisons` | How much more work one extra element causes, as predicted: exactly $\frac{2(k+2)}{k}$ |
+
+Comparing the last two columns tells us whether the running time follows the number of comparisons. If the time ratio is close to the comparisons ratio, the cost of one comparison is the same with and without padding. If it is lower or higher, comparisons are cheaper or more expensive in the padded array, and the difference has to be explained.
+
+### Results
+
+Table 1 summarises the `processed` sheet. Times are medians of 5 runs in microseconds, for ascending order. The columns are explained in the previous subsection.
+
+| $k$ | $n$ | comparisons (= predicted) | random (µs) | sorted (µs) | reverse (µs) | ns per n·log²n | random, $n+1$ (µs) | time ratio | comparisons ratio |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 16 | 80 | 0.6 | 0.4 | 0.5 | 2.34 | 1.6 | 2.67 | 3.00 |
+| 5 | 32 | 240 | 1.2 | 1.0 | 0.9 | 1.50 | 2.5 | 2.08 | 2.80 |
+| 6 | 64 | 672 | 3.9 | 2.2 | 2.1 | 1.69 | 8.9 | 2.28 | 2.67 |
+| 7 | 128 | 1,792 | 7.1 | 5.2 | 5.0 | 1.13 | 14.0 | 1.97 | 2.57 |
+| 8 | 256 | 4,608 | 18.2 | 11.8 | 11.7 | 1.11 | 34.7 | 1.91 | 2.50 |
+| 9 | 512 | 11,520 | 45.6 | 27.3 | 27.3 | 1.10 | 87.6 | 1.92 | 2.44 |
+| 10 | 1,024 | 28,160 | 143.0 | 62.7 | 62.8 | 1.40 | 226.6 | 1.58 | 2.40 |
+| 11 | 2,048 | 67,584 | 242.8 | 142.8 | 143.6 | 0.98 | 424.1 | 1.75 | 2.36 |
+| 12 | 4,096 | 159,744 | 555.5 | 498.5 | 370.5 | 0.94 | 1,038.0 | 1.87 | 2.33 |
+| 13 | 8,192 | 372,736 | 1,299.3 | 723.8 | 727.5 | 0.94 | 2,199.5 | 1.69 | 2.31 |
+| 14 | 16,384 | 860,160 | 2,699.5 | 1,691.6 | 1,606.9 | 0.84 | 6,292.8 | 2.33 | 2.29 |
+| 15 | 32,768 | 1,966,080 | 6,482.2 | 3,521.6 | 3,522.9 | 0.88 | 14,562.4 | 2.25 | 2.27 |
+| 16 | 65,536 | 4,456,448 | 13,358.6 | 8,419.6 | 7,729.8 | 0.80 | 21,125.9 | 1.58 | 2.25 |
+| 17 | 131,072 | 10,027,008 | 27,663.5 | 16,717.6 | 16,309.2 | 0.73 | 47,029.9 | 1.70 | 2.24 |
+| 18 | 262,144 | 22,413,312 | 59,251.8 | 39,609.0 | 38,054.9 | 0.70 | 95,487.7 | 1.61 | 2.22 |
+
+*Table 1: Summary of the benchmark results (sheet `processed`).*
+
+#### Operation counts and memory (expectations 1 and 5)
+
+The measured number of comparisons equals the predicted $\frac{m}{4}\log_2 m\,(\log_2 m + 1)$ for all 30 sizes, and it is the same in all 30 runs of each size (3 patterns × 2 directions × 5 repetitions): the `match` column is TRUE in every row, and `comparisons n+1` equals `predicted n+1` in every row. This confirms both the exact comparison count of Batcher's network and the fact that the comparisons do not depend on the input.
+
+The other counters also behave exactly as predicted in all 900 runs: `buffer_moves` is $0$ for powers of two and $m + n$ otherwise, `alloc_count` is $0$ or $1$, and `peak_aux_bytes` is $0$ for powers of two and $4m$ otherwise (4 bytes per `int`). The auxiliary memory therefore ranges from 128 bytes at $n = 17$ to 2,097,152 bytes (2 MiB) at $n = 262145$, while sizes that are powers of two need no temporary array at all.
+
+`element_swaps` is identical in the 5 repetitions of every case, as expected, since they sort the same input.
+
+#### Growth of the running time (expectation 2)
+
+![Running time against input size](figures/results/perf_time_vs_n.png)
+
+*Figure 6: Median running time against the input size, for the three input patterns (ascending order, both axes logarithmic). Source: own measurements.*
+
+On logarithmic axes, the running time for every pattern lies close to a straight line (Figure 6), from 0.6 µs at $n = 16$ to 59.3 ms at $n = 262144$ for random input. Over the last four doublings (from $n = 16384$ to $n = 262144$), each doubling of $n$ multiplied the time by 2.06 to 2.40, while $n\log^2 n$ grows by 2.24 to 2.30 per doubling.
+
+![Running time divided by n log squared n](figures/results/perf_normalised_time.png)
+
+*Figure 7: Running time divided by $n\log^2 n$, in nanoseconds. A flat curve would mean that the time is exactly proportional to $n\log^2 n$. Source: own measurements.*
+
+Figure 7 divides the time by $n\log^2 n$. For random input the value falls from 2.34 ns at $n = 16$ to 0.70 ns at $n = 262144$; for sorted and reverse-sorted input it falls from 1.56 and 1.95 ns to 0.47 and 0.45 ns. Apart from some upward bumps between neighbouring sizes, the curves fall as $n$ grows, so over the measured range the running time does not grow faster than $n\log^2 n$. The curves also do not level off yet: between $n = 2048$ and $n = 262144$ the value for random input still drops by 29%, of which the slowly decreasing factor $\frac{k+1}{4k}$ explained under "Expected Results" accounts for only about 3%. Over the sizes we measured, the running time therefore grows somewhat more slowly than $n\log^2 n$. Our measurements cannot determine the cause or whether the curve levels off for larger $n$. For the smallest sizes, part of the decline is plausibly due to fixed costs per call (function calls, starting and stopping the timer), which weigh more when there are few comparisons; effects of the hardware, such as caches and changes of the processor's clock speed, are not part of the RAM model and may also contribute. Isolated bumps, such as random input at $n = 1024$ or sorted input at $n = 4096$, show that some medians are still affected by measurement noise.
+
+#### Cost of padding (expectation 3)
+
+![Cost of one extra element](figures/results/perf_padding_cost.png)
+
+*Figure 8: Time ratio and comparisons ratio between $2^k + 1$ and $2^k$ elements (random input, ascending order). Source: own measurements.*
+
+Sorting $2^k + 1$ elements takes 1.58 to 2.67 times as long as sorting $2^k$ elements, while it requires exactly $\frac{2(k+2)}{k}$ times as many comparisons, between 3.00 ($k = 4$) and 2.22 ($k = 18$). At 14 of the 15 sizes, the time ratio is lower than the comparisons ratio; the only exception is $n = 16384$ (2.33 against 2.29). In other words, a comparison costs less time in a padded array than in an array without padding, even though the measured time of the padded case also includes allocating the temporary array and the $m + n$ buffer moves. Our measurements do not show why. A possible explanation, which we did not test, is that the padding values are all equal to `INT_MAX`, so comparisons between two padding values never swap, and their outcome is easy for the processor to predict.
+
+Since every size from $2^k + 1$ to $2^{k+1}$ is padded to the same $2^{k+1}$ elements and therefore performs the same comparisons, sizes just above a power of two do the most work per input element. In our measurements, one extra element beyond a power of two cost 1.6 to 2.7 times the running time and a temporary array of about twice the input size.
+
+#### Influence of the input order (expectation 4)
+
+![Running time by input order](figures/results/perf_input_patterns1.png)
+
+*Figure 9: Median running time for each input pattern and sorting direction, at $n = 262144$. Source: own measurements.*
+
+![Share of comparisons that swapped](figures/results/perf_input_patterns2.png)
+
+*Figure 10: Share of the comparisons that swapped two elements, for each input pattern and sorting direction, at $n = 262144$. Source: own measurements.*
+
+As predicted, all patterns perform exactly the same comparisons. The number of swaps is also almost the same: at $n = 262144$, between 49.7% and 50.3% of the comparisons swapped two elements, for every pattern and direction (Figure 10). Input in the opposite order of the requested one causes the most swaps at most sizes (13 of 15 sizes in ascending order, 14 of 15 in descending order), but only marginally: at $n = 262144$ in ascending order, reverse-sorted input caused 11,272,182 swaps against 11,205,145 for random input, about 0.6% more.
+
+The running time, however, differs clearly (Figure 9). Random input was the slowest pattern at all 15 sizes, in both directions. At $n = 262144$ in ascending order, random input took 59.3 ms, about 1.5 times as long as sorted (39.6 ms) and reverse-sorted input (38.1 ms).
+
+Since the comparisons, the positions in memory that are accessed and, almost exactly, the number of swaps are the same for every pattern, the difference must come from how quickly the processor executes the same operations on different data, which the RAM model does not capture. A likely explanation, which we did not measure, is branch prediction: `compare_and_swap` decides with an `if` statement whether to swap, and the processor guesses the outcome of such decisions in advance. For sorted and reverse-sorted input the decisions are likely to follow regular patterns that are easy to guess; for random input they are not. Confirming this would require hardware performance counters (for example `perf` on Linux) or a version of `compare_and_swap` without a branch.
+
+The sorting direction makes no systematic difference. At $n = 262144$ descending order was about 2% faster for every pattern, but at smaller sizes the difference goes either way (for example, random input took 143.0 µs ascending and 103.4 µs descending at $n = 1024$, but 555.5 µs ascending and 767.0 µs descending at $n = 4096$).
+
+#### Evaluation of the worst-case hypothesis
+
+In the Complexity Analysis section we hypothesised that the worst case for our implementation is an array of length $n > 1$ whose size is not a power of two and that is sorted in the opposite order of the requested one. Our results allow us to evaluate both parts of this hypothesis.
+
+- **Size: confirmed.** Sizes that are not powers of two are padded, and sizes just above a power of two do the most work per element: one extra element beyond $2^k$ cost 1.6 to 2.7 times the running time and a temporary array of about twice the input size (see "Cost of padding").
+- **Input order: not confirmed.** In terms of operations, the number of comparisons is identical for every input, and input in the opposite order causes the most swaps at most sizes, but only marginally (about 0.6% more than random input at $n = 262144$). In terms of running time, our results show the opposite of the hypothesis: random input was the slowest pattern at all 15 sizes in both directions, while reverse-sorted input was among the fastest: at $n = 262144$, random input took about 1.5 times as long as reverse-sorted input.
+
+The same holds for the padded sizes $2^k + 1$: random input was the slowest pattern at every padded size in ascending order, and at every padded size except the two smallest ($n = 17$ and $n = 33$, whose times are only a few timer steps long) in descending order. Among the inputs we measured, the slowest case on our machine is therefore a random input whose size is just above a power of two. Our Complexity Analysis uses the RAM model, which counts operations, and in those terms the opposite order is indeed (marginally) the most expensive input. The running time, however, also depends on how the processor executes these operations, which the RAM model does not describe.
+
+#### Measurement noise
+
+The 5 repetitions of a case sort the same input, so their differences are pure measurement noise. For $n \ge 1024$, the difference between the slowest and the fastest of the 5 runs was typically 5.9% of the median, but reached 74.8% in one case. The first repetition was the slowest of the five in 90 of the 180 cases, whereas it would be the slowest in about one case in five if the order of the runs did not matter. Both observations justify summarising the repetitions by their median rather than by a single run or by the mean.
+
+#### Summary
+
+- The implementation performs exactly the number of comparisons predicted by the theory, for every size and input.
+- Over the measured range, the running time grows no faster than $n\log^2 n$, and in fact slightly more slowly (apart from some bumps caused by noise); the measurements do not show whether the normalised time levels off for larger $n$.
+- Sizes just above a power of two do the most work per element: one extra element cost 1.6 to 2.7 times the running time and a temporary array of about twice the input size, but less time than the extra comparisons alone would predict.
+- The input order barely changes the number of operations, but random input is about 1.5 times slower than sorted or reverse-sorted input.
+- Our worst-case hypothesis is confirmed for the size of the input (padding) but not for its order: input sorted in the opposite order causes marginally more swaps, but it is among the fastest inputs to sort, while random input is the slowest.
+- The auxiliary memory matches the Space Complexity section: none for powers of two, $4m$ bytes otherwise.
+
+
 ## References
 
 Anderson, J.P. (1964) 'The Burroughs D825', *Datamation*, 10(4), pp. 30–34. Available at: https://www.bitsavers.org/magazines/Datamation/196404.pdf (Accessed: 17 November 2026).
