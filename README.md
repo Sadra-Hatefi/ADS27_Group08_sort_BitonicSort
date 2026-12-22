@@ -13,6 +13,8 @@ In this project, we investigate the history of Bitonic Sort and the motivations 
 - `src/main.cpp`: Handles user input, calls the sorting function, and displays the sorted array and metrics.
 - `tests/tests.cpp`: Automated correctness tests (no user input needed).
 - `PROOF.md`: Provides a proof of correctness for the Bitonic Sort algorithm.
+- `tests/bench.cpp`: Benchmark that sorts generated inputs and writes the metrics of every run as CSV.
+- `results.csv`: 
 
 ## Build
 
@@ -74,6 +76,41 @@ In the case of a chack failing, it prints a line starting with `FAILED:` that sh
    - Arrays containing `INT_MIN` and `INT_MAX`, including ties with the padding value.
    - The two worked examples from `REPORT.md`.
 2. Random arrays compared against `std::sort`: every size from 1 to 300, plus 1000, 1023, 1024, 1025, 4096 and 5000, in both directions, with values from the whole `int` range and from 0 to 9 (many duplicates). The random seed is fixed, so every run uses the same inputs.
+
+## Benchmark
+
+The benchmark is in `tests/bench.cpp` and requires no input. It sorts generated arrays of several sizes and input patterns, writes the metrics of every run as one CSV line to standard output, and prints progress messages to standard error. And should be compiled on its own.
+
+**Build:**
+
+```bash
+g++ -std=c++20 -O2 -Wall -Wextra -Werror -Iinclude tests/bench.cpp src/bitonic_sort.cpp -o bitonic_bench
+```
+
+**Run:**
+
+Linux/macOS:
+```bash
+./bitonic_bench > results.csv
+```
+
+Windows (MinGW):
+```powershell
+cmd /c "bitonic_bench.exe > results.csv"
+```
+
+**What is measured:**
+
+- Sizes: every power of two from 2^4 = 16 to 2^18 = 262144, plus the size just above each one (2^k + 1), which is padded to 2^(k+1).
+- Input patterns: random values (`random`), already in ascending order (`sorted`) and already in descending order (`reverse`).
+- Both sorting directions, with 5 repetitions of each case on the same input: 900 runs in total.
+- These settings are constants at the top of `tests/bench.cpp`. The random seed is fixed, so every run uses the same inputs.
+
+**Output columns:** `n`, `pattern`, `direction`, `repetition`, followed by the fields described under Metrics. 
+`elapsed_us` is printed with 3 decimals and covers the whole call to `heritage::sort`, including padding.
+
+Timings are machine dependant, record the CPU, the operating system and the output of `g++ --version` together with the results.
+For the purpose of this report: benchmarking was carried on an  `i5 10300H `,  `Windows 11 Version 26H2 `, with  `g++ 13.1.0 `
 
 ## Metrics
 
