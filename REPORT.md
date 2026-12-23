@@ -731,6 +731,92 @@ The same holds for the padded sizes $2^k + 1$: random input was the slowest patt
 - The auxiliary memory matches the Space Complexity section: none for powers of two, $4m$ bytes otherwise.
 
 
+### Strengths of Bitonic Sort
+
+When run on a single processor, bitonic sort could very well be considered a 'mediocre' algorithm, since it performs $\Theta(n\log^2 n)$ comparisons, whereas merge sort or heapsort only need $\Theta(n\log n)$ (see Complexity Analysis). Even NVIDIA's own CUDA samples describe it as less efficient than merge sort or radix sort for large inputs (NVIDIA, n.d.).
+
+That said, its true value comes from properties that sequential algorithms lack:
+
+**Fixed, data-independent comparisons.** Which pairs of elements are compared depends only on $n$, never on the values: bitonic sort is an *oblivious* algorithm (Black, n.d.; Lang, n.d.). The results confirm it: the number of comparisons was identical for every input pattern, direction and repetition. This property is what allows the network to be built in hardware, as Batcher intended, and to run in lockstep on many processors at once.
+
+**Massive parallelism.** Every stage consists of $n/2$ comparators that are independent of each other, and the whole network has depth
+
+$$D(n) = \frac{1}{2}\log_2 n\,(\log_2 n + 1),$$
+
+which is Batcher's $\frac{1}{2}k(k+1)$ steps for $n = 2^k$. With $p \le n/2$ processors, the running time is
+
+$$T_p(n) = O\!\left(\frac{n\log^2 n}{p}\right), \qquad T_{n/2}(n) = O(\log^2 n).$$
+
+**Hardware-friendly structure.** Its elements have a constant fan-in and fan-out, it needs about $\frac{1}{4}n(\log n)^2$ elements instead of the $n^2$ of a crossbar (see Historical Context and Motivation), and large sorters can be assembled from smaller ones. For powers of two it sorts in place, without any temporary array (see Space Complexity and Results). Finally, every step is a conditional swap (Black, n.d.), which can be written without an `if` statement: the comparator simply writes the smaller value to one position and the larger value to the other. This makes it well suited to processors that apply the same instruction to many values at once.
+
+**Predictable and verifiable.** There is no "bad" input: unlike quicksort, whose worst case is $O(n^2)$, bitonic sort always does the same work. Its correctness can be proved once for every input of a given size (see PROOF.md).
+
+Such properties make it particularly appealing for switching networks and for sorting on GPUs, and as shown in the following sections, they are also the main reasons why it is still used inside modern processors and in secure computing.
+
+### Weaknesses of Bitonic Sort
+
+**Too much total work.** Each comparison only tells a sorting algorithm which of two elements is smaller. Since $n$ elements can be arranged in $n!$ different orders, every comparison-based sort needs at least $\log_2(n!)$ comparisons in the worst case, where
+
+$$\log_2(n!) = n\log_2 n - n\log_2 e + O(\log n),$$
+
+that is, roughly $n\log_2 n$. Bitonic sort performs $C(n) = \frac{n}{4}\log_2 n\,(\log_2 n + 1)$ comparisons, so
+
+$$\frac{C(n)}{n\log_2 n} = \frac{\log_2 n + 1}{4}.$$
+
+In words: bitonic sort needs about $\frac{\log_2 n + 1}{4}$ times as many comparisons as an optimal sort. The factor is small for short arrays, but it grows with $n$: for $n = 2^{18}$, the largest size in our benchmark, it is already 4.75.
+
+**Power-of-two sizes.** Batcher's construction assumes $n = 2^k$. As seen, padding solves this issue, but comes at a great expense: in our measurements, sizes just above a power of two took 1.6 to 2.7 times as long as the power of two below them and needed a temporary array of about $2n$ elements (see Results).
+
+**Memory traffic.** Each of the $D(n)$ stages reads and writes all $n$ elements. An implementation that makes one pass over memory per stage therefore moves about
+
+$$2n\,D(n)$$
+
+elements: for $n = 2^{18}$ that is 171 passes and about 342 MiB of memory traffic to sort 1 MiB of data. The long distances between compared elements in the large merges can also make poor use of caches. On GPUs, a straightforward implementation relies excessively on slow global memory (Peters, Schulz-Hildebrandt and Luttenberger, 2011).
+
+**Not adaptive, not stable.** An input that is already sorted costs exactly the same comparisons as a random one; in our benchmark, a sorted input of 262,144 elements still required all 22,413,312 comparisons. Bitonic sort is also not stable: equal keys can change their relative order, which matters when sorting address–data pairs as in the switching networks described earlier.
+
+### Modern Descendants
+
+Since 1968, bitonic sort has been developed in four directions, each aimed at one of the weaknesses above.
+
+#### 1. Work-Optimal Variants
+
+**Adaptive bitonic sorting.** Bilardi and Nicolau (1989) wanted a parallel sort that does no more total work than the best sequential sorts. They kept Batcher's idea of merging bitonic sequences, but stored the sequences as trees, so that a merge can move whole blocks of elements at once instead of comparing every pair of elements. This reduces the total work to
+
+$$W(n) = O(n\log n),$$
+
+the same as merge sort (Zachmann, 2011). The price is that which elements are compared now depends on the data, so the algorithm is no longer a sorting network and loses the advantages described under Strengths.
+
+**The theoretical limit: the AKS network.** Ajtai, Komlós and Szemerédi (1983) proved that sorting networks with only $O(n\log n)$ comparators exist. Their construction hides such large constants that bitonic sort is faster for every input size that occurs in practice (Lang, n.d.).
+
+**A sibling: odd–even merge sort.** In the same paper, Batcher (1968) also described odd–even merging networks, which need fewer comparators than bitonic sort but grow at the same rate.
+
+#### 2. Arbitrary Input Sizes
+
+**Bitonic networks for arbitrary $n$.** Lang (n.d.) shows how to build a bitonic network directly for any $n$: start from the network for the next power of two and keep only the comparators that the $n$ real elements need. Unlike the padding carried out on our implementation, this needs no temporary array and no dummy values, so no comparisons are wasted on padding.
+
+#### 3. Hardware-Aware Implementations
+
+**GPUs.** Before GPUs could be programmed for general tasks, the most successful GPU sorting routines were based on bitonic sort (Kipfer and Westermann, 2005; Satish, Harris and Garland, 2009). Later work reduced memory traffic by arranging the comparisons so that fewer of them need the GPU's slow global memory, which made bitonic sort the fastest comparison-based GPU sort for 32-bit keys (Peters, Schulz-Hildebrandt and Luttenberger, 2011).
+
+Even so, radix sort, which does not compare elements at all, remained faster for large inputs (Satish, Harris and Garland, 2009), and today bitonic sort is mainly recommended on GPUs for batches of short and medium-sized arrays (NVIDIA, n.d.).
+
+**SIMD processors.** Modern CPUs have vector (SIMD) instructions that apply the same operation to several values at once. Because bitonic sort always performs the same comparisons, without decisions that depend on the data, it maps directly onto these instructions. Chhugani et al. (2008) used a bitonic merging network inside vector registers as the core of a fast merge sort. The same approach is used in production: Intel's x86-simd-sort library, adopted by NumPy, sorts small arrays with sorting networks in vector registers (Intel, n.d.; Phoronix, 2023). In all of these, bitonic sort no longer sorts the whole array; it sorts only small blocks of $w$ elements, while an $O(n\log n)$ algorithm does the rest:
+
+$$W_{\text{hybrid}}(n) = O\!\left(n\log\frac{n}{w}\right) + \frac{n}{w}\,C(w).$$
+
+Because $w$ is small and fixed, the extra $\log n$ factor of bitonic sort no longer matters.
+
+#### 4. Oblivious Sorting for Secure Computing
+
+In secure computing, for example inside protected areas of a processor such as Intel SGX enclaves, a program must not reveal anything about the data through the memory locations it accesses; algorithms with this property are called *oblivious*. Bitonic sort is oblivious by construction, and although it is not asymptotically optimal, it is the oblivious sort most used in practice. Newer oblivious algorithms need only $O(n\log n)$ work and are much faster on large inputs (Gu et al., 2023).
+
+
+### Bitonic Sort Today
+
+As an algorithm for sorting a whole array, bitonic sort has been overtaken: on one core by $O(n\log n)$ algorithms, on GPUs by radix and merge sort, and in secure computing by newer oblivious sorts. Yet the properties Batcher designed it for (a fixed comparison pattern, independent comparators and a simple, regular structure) are exactly what modern hardware rewards. That is why it survives as a building block: inside the vector registers of the fastest CPU sorting routines, as a fast way to sort many short arrays on GPUs, and as the standard against which new oblivious sorting algorithms are measured.
+
+
 ## References
 
 Anderson, J.P. (1964) 'The Burroughs D825', *Datamation*, 10(4), pp. 30–34. Available at: https://www.bitsavers.org/magazines/Datamation/196404.pdf (Accessed: 17 November 2026).
@@ -740,3 +826,29 @@ Batcher, K.E. (1968) 'Sorting networks and their applications', in *Proceedings 
 BrainKart (2017) 'Parallel hardware'. Available at: https://www.brainkart.com/article/Parallel-Hardware_9324/ (Accessed: 17 November 2026).
 
 United States Congress, Joint Economic Committee, Subcommittee on Economy in Government (1970) *Economy in government property management: Procurement of data processing equipment*. 91st Congress, 2nd Session, 1 July 1970. Washington, DC: U.S. Government Printing Office. Available at: https://www.govinfo.gov/content/pkg/CHRG-91jhrg49580/pdf/CHRG-91jhrg49580.pdf (Accessed: 17 November 2026).
+
+Ajtai, M., Komlós, J. and Szemerédi, E. (1983) 'An O(n log n) sorting network', in *Proceedings of the 15th Annual ACM Symposium on Theory of Computing (STOC '83)*. Association for Computing Machinery.
+
+Bilardi, G. and Nicolau, A. (1989) 'Adaptive bitonic sorting: an optimal parallel algorithm for shared-memory machines', *SIAM Journal on Computing*, 18(2), pp. 216–228. Available at: https://doi.org/10.1137/0218014 (Accessed: 20 December 2026).
+
+Black, P.E. (ed.) (n.d.) 'Bitonic sort', in *Dictionary of Algorithms and Data Structures*. National Institute of Standards and Technology. Available at: https://xlinux.nist.gov/dads/HTML/bitonicSort.html (Accessed: 20 December 2026).
+
+Chhugani, J., Nguyen, A.D., Lee, V.W., Macy, W., Hagog, M., Chen, Y.-K., Baransi, A., Kumar, S. and Dubey, P. (2008) 'Efficient implementation of sorting on multi-core SIMD CPU architecture', *Proceedings of the VLDB Endowment*, 1(2), pp. 1313–1324. Available at: https://doi.org/10.14778/1454159.1454171 (Accessed: 20 December 2026).
+
+Gu, T., Wang, Y., Chen, B., Tinoco, A., Shi, E. and Yi, K. (2023) 'Efficient oblivious sorting and shuffling for hardware enclaves', *Cryptology ePrint Archive*, Paper 2023/1258. Available at: https://eprint.iacr.org/2023/1258 (Accessed: 20 December 2026).
+
+Intel (n.d.) *x86-simd-sort*. GitHub. Available at: https://github.com/intel/x86-simd-sort (Accessed: 20 December 2026).
+
+Kipfer, P. and Westermann, R. (2005) 'Improved GPU sorting', in Pharr, M. (ed.) *GPU Gems 2*. Addison-Wesley, pp. 733–746. Available at: https://developer.nvidia.com/gpugems/gpugems2/part-vi-simulation-and-numerical-algorithms/chapter-46-improved-gpu-sorting (Accessed: 20 December 2026).
+
+Lang, H.W. (n.d.) 'Bitonic sort' and 'Bitonic sorting network for n not a power of 2'. Available at: https://hwlang.de/algorithmen/sortieren/bitonic/bitonicen.htm and https://hwlang.de/algorithmen/sortieren/bitonic/oddn.htm (Accessed: 20 December 2026).
+
+NVIDIA (n.d.) *CUDA Samples: sortingNetworks* (readme distributed with the CUDA 9.1 samples). Available at: https://cs400-web.cs.wisc.edu/nchou/s/cuda-9.1/amd64_rhel6/samples/6_Advanced/sortingNetworks/readme.txt (Accessed: 20 December 2026).
+
+Peters, H., Schulz-Hildebrandt, O. and Luttenberger, N. (2011) 'Fast in-place, comparison-based sorting with CUDA: a study with bitonic sort', *Concurrency and Computation: Practice and Experience*, 23(7), pp. 681–693. Available at: https://doi.org/10.1002/cpe.1686 (Accessed: 20 December 2026).
+
+Phoronix (2023) 'Intel releases x86-simd-sort 2.0 with faster AVX-512 sorting, new algorithms'. Available at: https://www.phoronix.com/news/Intel-x86-simd-sort-2.0 (Accessed: 20 December 2026).
+
+Satish, N., Harris, M. and Garland, M. (2009) 'Designing efficient sorting algorithms for manycore GPUs', in *Proceedings of the IEEE International Symposium on Parallel & Distributed Processing (IPDPS 2009)*. Available at: https://research.nvidia.com/publication/2009-05_designing-efficient-sorting-algorithms-manycore-gpus (Accessed: 20 December 2026).
+
+Zachmann, G. (2011) 'Adaptive bitonic sorting', in Padua, D. (ed.) *Encyclopedia of Parallel Computing*. Springer, pp. 146–157. Available at: https://doi.org/10.1007/978-0-387-09766-4_101 (Accessed: 20 December 2026).
