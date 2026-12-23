@@ -678,7 +678,7 @@ On logarithmic axes, the running time for every pattern lies close to a straight
 
 ![Running time divided by n log squared n](figures/results/perf_normalised_time.png)
 
-*Figure 7: Running time divided by $n\log^2 n$, in nanoseconds. A flat curve would mean that the time is exactly proportional to $n\log^2 n$. Source: results.xlsx.*
+*Figure 7: Running time divided by $`n\log^2 n`$, in nanoseconds. A flat curve would mean that the time is exactly proportional to $`n\log^2 n`$. Source: results.xlsx.*
 
 Figure 7 divides the time by $n\log^2 n$. For random input the value falls from 2.34 ns at $n = 16$ to 0.70 ns at $n = 262144$; for sorted and reverse-sorted input it falls from 1.56 and 1.95 ns to 0.47 and 0.45 ns. Apart from some upward bumps between neighbouring sizes, the curves fall as $n$ grows, so over the measured range the running time does not grow faster than $n\log^2 n$. The curves also do not level off yet: between $n = 2048$ and $n = 262144$ the value for random input still drops by 29%, of which the slowly decreasing factor $\frac{k+1}{4k}$ explained under "Expected Results" accounts for only about 3%. 
 Over the sizes we measured, the running time therefore grows somewhat more slowly than $n\log^2 n$. Our measurements cannot determine the cause or whether the curve levels off for larger $n$. For the smallest sizes, plausible culprits for part of the decline could be blamed on fixed costs per call (function calls, starting and stopping the timer) and effects of the hardware (which are not part of the RAM model); such as caches and changes of the processor's clock speed. Isolated bumps, such as random input at $n = 1024$ or sorted input at $n = 4096$, show that some medians may still be affected measurement noise.
@@ -687,7 +687,7 @@ Over the sizes we measured, the running time therefore grows somewhat more slowl
 
 ![Cost of one extra element](figures/results/perf_padding_cost.png)
 
-*Figure 8: Time ratio and comparisons ratio between $2^k + 1$ and $2^k$ elements (random input, ascending order). Source: results.xlsx.*
+*Figure 8: Time ratio and comparisons ratio between $`2^k + 1`$ and $`2^k`$ elements (random input, ascending order). Source: results.xlsx.*
 
 Sorting $2^k + 1$ elements takes 1.58 to 2.67 times as long as sorting $2^k$ elements, while it requires exactly $\frac{2(k+2)}{k}$ times as many comparisons, between 3.00 ($k = 4$) and 2.22 ($k = 18$). At 14 of the 15 sizes, the time ratio is lower than the comparisons ratio; the only exception is $n = 16384$ (2.33 against 2.29). In other words, a comparison costs less time in a padded array than in an array without padding, even though the measured time of the padded case also includes allocating the temporary array and the $m + n$ buffer moves.
 
@@ -697,11 +697,11 @@ Since every size from $2^k + 1$ to $2^{k+1}$ is padded to the same $2^{k+1}$ ele
 
 ![Running time by input order](figures/results/perf_input_patterns1.png)
 
-*Figure 9: Median running time for each input pattern and sorting direction, at $n = 262144$. Source: results.xlsx.*
+*Figure 9: Median running time for each input pattern and sorting direction, at $`n = 262144`$. Source: results.xlsx.*
 
 ![Share of comparisons that swapped](figures/results/perf_input_patterns2.png)
 
-*Figure 10: Share of the comparisons that swapped two elements, for each input pattern and sorting direction, at $n = 262144$. Source: results.xlsx.*
+*Figure 10: Share of the comparisons that swapped two elements, for each input pattern and sorting direction, at $`n = 262144`$. Source: results.xlsx.*
 
 Patterns perform exactly the same comparisons. The number of swaps is also almost the same: at $n = 262144$, between 49.7% and 50.3% of the comparisons swapped two elements, for every pattern and direction (Figure 10). Input in the opposite order of the requested one causes the most swaps at most sizes (13 of 15 sizes in ascending order, 14 of 15 in descending order), but only marginally: at $n = 262144$ in ascending order, reverse-sorted input caused 11,272,182 swaps against 11,205,145 for random input, about 0.6% more.
 
