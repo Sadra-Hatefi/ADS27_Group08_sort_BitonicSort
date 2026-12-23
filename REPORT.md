@@ -730,6 +730,7 @@ The same holds for the padded sizes $2^k + 1$: random input was the slowest patt
 - Our worst-case hypothesis is confirmed for the size of the input (padding) but not for its order: input sorted in the opposite order causes marginally more swaps, but it is among the fastest inputs to sort, while random input is the slowest.
 - The auxiliary memory matches the Space Complexity section: none for powers of two, $4m$ bytes otherwise.
 
+## Strengths, Weaknesses and Modern Descendants
 
 ### Strengths of Bitonic Sort
 
